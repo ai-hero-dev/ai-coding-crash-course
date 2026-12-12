@@ -752,6 +752,44 @@ const AGENTS: AgentEntry[] = [
             "OpenAI API key.",
         ],
       },
+      // OpenCode's Google provider defaults to https://generativelanguage.googleapis.com/v1beta
+      // and accepts a baseURL override via provider.google.options.baseURL (V1, kept compatible
+      // in V2) or providers.google.settings.baseURL (V2):
+      // https://opencode.ai/docs/providers#endpoint
+      {
+        id: "google",
+        label: "Google Gemini",
+        upstreamHost: "generativelanguage.googleapis.com",
+        renderer: "gemini",
+        suffix: "/v1beta",
+        bin: "opencode",
+        setup: [
+          {
+            path: "~/.config/opencode/opencode.json",
+            language: "json",
+            body: [
+              "{",
+              '  "$schema": "https://opencode.ai/config.json",',
+              '  "model": "google/gemini-2.5-pro",',
+              '  "small_model": "google/gemini-2.5-flash",',
+              '  "provider": {',
+              '    "google": {',
+              '      "options": {',
+              '        "apiKey": "{env:GOOGLE_GENERATIVE_AI_API_KEY}",',
+              '        "baseURL": "{baseUrl}"',
+              "      }",
+              "    }",
+              "  }",
+              "}",
+            ].join("\n"),
+          },
+        ],
+        notes: [
+          OPENCODE_NOTE,
+          "OpenCode V2 also accepts the same override under providers.google.settings.baseURL. " +
+            "Both generateContent and Gemini 4's Interactions API (/interactions) are logged and rendered.",
+        ],
+      },
     ],
   },
   {

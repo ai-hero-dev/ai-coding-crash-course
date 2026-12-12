@@ -177,10 +177,11 @@ describe("listProviders", () => {
     expect(listProviders("claude-code")[0].id).toBe("anthropic");
   });
 
-  it("returns both OpenCode providers", () => {
+  it("returns all three OpenCode providers", () => {
     expect(listProviders("opencode").map((p) => p.id)).toEqual([
       "anthropic",
       "openai",
+      "google",
     ]);
   });
 
@@ -271,6 +272,12 @@ describe("resolveChoice — upstream hosts", () => {
     expect(target("opencode", "openai").upstreamHost).toBe("api.openai.com");
   });
 
+  it("sends OpenCode on Google Gemini to the Gemini API", () => {
+    expect(target("opencode", "google").upstreamHost).toBe(
+      "generativelanguage.googleapis.com"
+    );
+  });
+
   it("sends Pi on Anthropic to Anthropic", () => {
     expect(target("pi", "anthropic").upstreamHost).toBe("api.anthropic.com");
   });
@@ -341,6 +348,10 @@ describe("resolveChoice — renderers", () => {
     expect(target("opencode", "openai").renderer).toBe("openai");
   });
 
+  it("reads OpenCode on Google Gemini with the Gemini renderer", () => {
+    expect(target("opencode", "google").renderer).toBe("gemini");
+  });
+
   it("reads Pi on a ChatGPT subscription with the OpenAI renderer", () => {
     expect(target("pi", "codex").renderer).toBe("openai");
   });
@@ -359,6 +370,12 @@ describe("resolveChoice — base URLs", () => {
   it("gives OpenCode the /v1 suffix its SDK needs", () => {
     expect(target("opencode", "anthropic").baseUrl).toBe(
       "http://localhost:8787/v1"
+    );
+  });
+
+  it("gives OpenCode on Google Gemini the /v1beta suffix its SDK needs", () => {
+    expect(target("opencode", "google").baseUrl).toBe(
+      "http://localhost:8787/v1beta"
     );
   });
 
@@ -592,6 +609,22 @@ describe("resolveChoice — setup files", () => {
     expect(target("opencode", "anthropic").setup[0].body).toContain(
       "{env:ANTHROPIC_API_KEY}"
     );
+  });
+
+  it("configures OpenCode on Google Gemini via opencode.json with /v1beta and bare commands", () => {
+    const t = target("opencode", "google");
+    expect(t.command).toBe("opencode");
+    const win = resolveChoice(
+      { agent: "opencode", provider: "google" },
+      { port: 8787, platform: "win32" }
+    );
+    expect(win.kind).toBe("target");
+    if (win.kind === "target") expect(win.command).toBe("opencode");
+    expect(t.setup[0].path).toBe("~/.config/opencode/opencode.json");
+    expect(t.setup[0].body).toContain(
+      '"baseURL": "http://localhost:8787/v1beta"'
+    );
+    expect(t.setup[0].body).toContain("{env:GOOGLE_GENERATIVE_AI_API_KEY}");
   });
 
   it("gives Claude Code no config file to write", () => {
