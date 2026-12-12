@@ -83,7 +83,7 @@ enforces this in the unit suite.
 
 | Entry | Status |
 | --- | --- |
-| `claude-code/anthropic`, `codex/openai`, `opencode/anthropic`, `opencode/openai`, `pi/anthropic`, `pi/openai`, `mistral-vibe/mistral` | recipe, passes |
+| `claude-code/anthropic`, `codex/openai`, `opencode/anthropic`, `opencode/openai`, `opencode/google`, `pi/anthropic`, `pi/openai`, `mistral-vibe/mistral` | recipe, passes |
 | `claude-code/vertex` | recipe written, not registered: the call arrives on `/projects/…` without `/v1`, which real Vertex 404s |
 | `codex/chatgpt`, `pi/codex`, `copilot/github`, `gemini/google-login` | need a real login |
 | `gemini/api-key`, `antigravity/api-key` | the fake has no Gemini shape yet |

@@ -10,6 +10,8 @@
  *                              chat: "mistral", Mistral's list-shaped
  *                              content (a thinking chunk, then text)
  *   POST …/responses           OpenAI Responses (SSE or JSON)
+ *   POST …:streamGenerateContent / :generateContent  Gemini generateContent
+ *   POST …/interactions        Gemini Interactions API (SSE or JSON)
  *   GET  …/models              a one-model list, for agents that discover
  *
  * Anything else gets a 404 and is still recorded, so a recipe can see every
@@ -32,7 +34,12 @@ export interface SeenRequest {
   body: string;
   /** Which shape the fake answered in, or null for a 404. */
   answeredAs:
-    "anthropic" | "openai-chat" | "openai-responses" | "models" | null;
+    | "anthropic"
+    | "openai-chat"
+    | "openai-responses"
+    | "gemini"
+    | "models"
+    | null;
   streamed: boolean;
 }
 
@@ -254,6 +261,69 @@ function openaiResponses(
   ]);
 }
 
+function geminiGenerateContent(
+  res: http.ServerResponse,
+  stream: boolean
+): void {
+  const payload = {
+    candidates: [
+      {
+        index: 0,
+        content: { role: "model", parts: [{ text: CANNED_REPLY }] },
+        finishReason: "STOP",
+      },
+    ],
+    usageMetadata: {
+      promptTokenCount: 1,
+      candidatesTokenCount: 1,
+      totalTokenCount: 2,
+    },
+  };
+  if (!stream) return json(res, 200, payload);
+  sse(res, [{ data: payload }]);
+}
+
+function geminiInteractions(
+  res: http.ServerResponse,
+  req: any,
+  stream: boolean
+): void {
+  const model = req.model ?? FAKE_MODEL;
+  const usage = {
+    total_input_tokens: 1,
+    total_output_tokens: 1,
+    total_tokens: 2,
+  };
+  if (!stream) {
+    return json(res, 200, {
+      object: "interaction",
+      model,
+      status: "completed",
+      outputs: [{ type: "text", text: CANNED_REPLY }],
+      usage,
+    });
+  }
+  const e = (event_type: string, data: object) => ({
+    event: event_type,
+    data: { ...data, event_type },
+  });
+  sse(res, [
+    e("interaction.created", {
+      interaction: { object: "interaction", model },
+    }),
+    e("step.start", { index: 0, step: { type: "model_output" } }),
+    e("step.delta", {
+      index: 0,
+      delta: { type: "text", text: CANNED_REPLY },
+    }),
+    e("step.stop", { index: 0 }),
+    e("interaction.completed", {
+      interaction: { object: "interaction", model, status: "completed", usage },
+    }),
+    { event: "done", data: "[DONE]" },
+  ]);
+}
+
 export function startFakeUpstream(
   options: FakeUpstreamOptions = {}
 ): Promise<FakeUpstream> {
@@ -302,6 +372,15 @@ export function startFakeUpstream(
       if (req.method === "POST" && pathname.endsWith("/responses")) {
         answer("openai-responses", stream);
         return openaiResponses(res, parsed, stream);
+      }
+      if (req.method === "POST" && /:(stream)?generateContent$/i.test(pathname)) {
+        const s = /:streamGenerateContent$/i.test(pathname) || stream;
+        answer("gemini", s);
+        return geminiGenerateContent(res, s);
+      }
+      if (req.method === "POST" && pathname.endsWith("/interactions")) {
+        answer("gemini", stream);
+        return geminiInteractions(res, parsed, stream);
       }
       if (req.method === "GET" && pathname.endsWith("/models")) {
         answer("models", false);

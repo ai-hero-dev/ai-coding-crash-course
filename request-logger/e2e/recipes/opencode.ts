@@ -21,3 +21,13 @@ export const opencodeOpenAI: Recipe = {
   env: ({ key }) => ({ OPENAI_API_KEY: key }),
   modelPath: /^\/v1\/(responses|chat\/completions)$/,
 };
+
+/** OpenCode on the Google Gemini API key route. */
+export const opencodeGoogle: Recipe = {
+  ...opencode,
+  name: "opencode/google",
+  choice: { agent: "opencode", provider: "google" },
+  env: ({ key }) => ({ GOOGLE_GENERATIVE_AI_API_KEY: key }),
+  modelPath:
+    /^\/v1beta\/(models\/[^/?]+:(stream)?generateContent|interactions)$/i,
+};
