@@ -539,6 +539,9 @@ function unwrapGeminiResponse(j: any): any {
 
 function renderGeminiRequest(rawJson: any): string {
   const j = unwrapGeminiRequest(rawJson);
+  if (isGeminiInteractionsRequest(j)) {
+    return renderGeminiInteractionsRequest(j);
+  }
   const parts: string[] = [];
 
   const params = renderParams(
@@ -586,6 +589,191 @@ function renderGeminiRequest(rawJson: any): string {
   );
 
   return parts.join("\n\n");
+}
+
+function isGeminiInteractionsRequest(j: any): boolean {
+  if (!j || typeof j !== "object") return false;
+  if (Array.isArray(j.contents) || j.systemInstruction != null) return false;
+  return j.input !== undefined || j.system_instruction !== undefined;
+}
+
+function renderGeminiInteractionsRequest(j: any): string {
+  const parts: string[] = [];
+
+  const params = renderParams(
+    {
+      ...(j.generation_config ?? {}),
+      stream: j.stream,
+      store: j.store,
+      previous_interaction_id: j.previous_interaction_id,
+      response_mime_type: j.response_mime_type,
+      response_format: j.response_format,
+    },
+    [
+      "temperature",
+      "top_p",
+      "top_k",
+      "max_output_tokens",
+      "stop_sequences",
+      "thinking_level",
+      "thinking_summaries",
+      "thinking_config",
+      "seed",
+      "stream",
+      "store",
+      "previous_interaction_id",
+      "response_mime_type",
+      "response_format",
+    ]
+  );
+  if (params) parts.push(params);
+
+  if (j.system_instruction != null) {
+    parts.push(
+      [
+        "<system-prompt>",
+        "",
+        renderGeminiInteractionsContent(j.system_instruction),
+        "",
+        "</system-prompt>",
+      ].join("\n")
+    );
+  }
+
+  if (Array.isArray(j.tools) && j.tools.length > 0) {
+    parts.push(renderGeminiInteractionsTools(j.tools));
+  }
+
+  const items = Array.isArray(j.input)
+    ? j.input
+    : j.input != null
+      ? [{ type: "user_input", content: j.input }]
+      : [];
+  parts.push(renderGeminiInteractionsMessages(items));
+
+  return parts.join("\n\n");
+}
+
+function renderGeminiInteractionsTools(tools: any[]): string {
+  const rendered = tools.map((tool) => {
+    const name = tool?.name ?? tool?.type ?? "(unnamed tool)";
+    const lines = [`### ${name}`, ""];
+    if (tool?.description) lines.push(tool.description, "");
+    if (tool?.parameters) {
+      lines.push(fenceJson(tool.parameters));
+    } else if (!tool?.name) {
+      lines.push(fenceJson(tool));
+    }
+    return lines.join("\n");
+  });
+  return ["<tools>", "", rendered.join("\n\n"), "", "</tools>"].join("\n");
+}
+
+function renderGeminiInteractionsMessages(items: any[]): string {
+  if (!Array.isArray(items)) return "<messages></messages>";
+  const roleMap: Record<string, string> = {
+    user_input: "user",
+    model_output: "model",
+    system_input: "system",
+  };
+  const rendered = items.map((item, i) => {
+    const role = item?.role ?? roleMap[item?.type] ?? item?.type ?? "unknown";
+    const inner = renderGeminiInteractionsItem(item);
+    return [
+      `<message index="${i + 1}" role="${role}">`,
+      "",
+      inner,
+      "",
+      "</message>",
+    ].join("\n");
+  });
+  return ["<messages>", "", rendered.join("\n\n"), "", "</messages>"].join("\n");
+}
+
+function renderGeminiInteractionsItem(item: any): string {
+  if (typeof item === "string") return item;
+  switch (item?.type) {
+    case "user_input":
+    case "model_output":
+    case "system_input":
+      return renderGeminiInteractionsContent(item.content);
+    case "thought": {
+      const thoughtText =
+        typeof item.text === "string"
+          ? item.text
+          : item.summary != null
+            ? renderGeminiInteractionsContent(item.summary)
+            : "";
+      if (thoughtText) return thinkingBlock(thoughtText);
+      if (typeof item.signature === "string") {
+        return `\`[thought signature: ${item.signature.length} base64 chars — full data in .request.txt]\``;
+      }
+      return fenceJson(item);
+    }
+    case "function_call": {
+      const args =
+        typeof item.arguments === "string"
+          ? fence(item.arguments, "json")
+          : fenceJson(item.arguments ?? {});
+      return [
+        `<tool-use name="${item.name ?? ""}" id="${item.id ?? ""}">`,
+        "",
+        args,
+        "",
+        "</tool-use>",
+      ].join("\n");
+    }
+    case "function_result": {
+      const result =
+        typeof item.result === "string"
+          ? item.result
+          : Array.isArray(item.result)
+            ? renderGeminiInteractionsContent(item.result)
+            : fenceJson(item.result);
+      return [
+        `<tool-result name="${item.name ?? ""}" id="${item.call_id ?? ""}">`,
+        "",
+        result,
+        "",
+        "</tool-result>",
+      ].join("\n");
+    }
+    default:
+      if (item?.content !== undefined) {
+        return renderGeminiInteractionsContent(item.content);
+      }
+      return fenceJson(item);
+  }
+}
+
+function renderGeminiInteractionsContent(content: any): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return fenceJson(content);
+  return content
+    .map((part) => {
+      if (typeof part === "string") return part;
+      if (part?.type === "text" && typeof part.text === "string") {
+        return part.text;
+      }
+      if (
+        (part?.type === "image" ||
+          part?.type === "audio" ||
+          part?.type === "video" ||
+          part?.type === "document") &&
+        typeof part.data === "string"
+      ) {
+        return `\`[inline data: ${part.mime_type ?? part.type}, ${part.data.length} base64 chars — full data in .request.txt]\``;
+      }
+      if (
+        part?.type === "thought" ||
+        part?.type === "function_call" ||
+        part?.type === "function_result"
+      ) {
+        return renderGeminiInteractionsItem(part);
+      }
+      return fenceJson(part);
+    })
+    .join("\n\n");
 }
 
 function renderGeminiTools(tools: any[]): string {
@@ -658,6 +846,10 @@ function renderGeminiParts(parts: any): string {
 function renderGeminiResponse(raw: string): string {
   const events = sseData(raw).map(unwrapGeminiResponse);
 
+  if (events.some((ev) => typeof ev?.event_type === "string")) {
+    return renderGeminiInteractionsResponse(events);
+  }
+
   let text = "";
   let thinking = "";
   const toolCalls: Array<{ name: string; args: unknown }> = [];
@@ -700,6 +892,107 @@ function renderGeminiResponse(raw: string): string {
         `<tool-use name="${call.name}" id="">`,
         "",
         fenceJson(call.args),
+        "",
+        "</tool-use>",
+      ].join("\n")
+    );
+  }
+  return out.length ? out.join("\n\n") : "_(no content decoded)_";
+}
+
+function renderGeminiInteractionsResponse(events: any[]): string {
+  let text = "";
+  let thinking = "";
+  const callsByIndex = new Map<
+    number,
+    { id: string; name: string; argsText: string; argsObj?: unknown }
+  >();
+  const directCalls: Array<{ id: string; name: string; args: unknown }> = [];
+  let finish: string | undefined;
+  let usage: any;
+
+  for (const ev of events) {
+    const type = ev?.event_type;
+    if (type === "step.start" && ev.step?.type === "function_call") {
+      callsByIndex.set(ev.index ?? callsByIndex.size, {
+        id: ev.step.id ?? "",
+        name: ev.step.name ?? "",
+        argsText: "",
+        argsObj:
+          ev.step.arguments && Object.keys(ev.step.arguments).length > 0
+            ? ev.step.arguments
+            : undefined,
+      });
+    } else if (type === "step.delta" || type === "content.delta") {
+      const delta = ev.delta;
+      if (!delta || typeof delta !== "object") continue;
+      if (delta.type === "text" && typeof delta.text === "string") {
+        text += delta.text;
+      } else if (
+        (delta.type === "thought" || delta.type === "thought_summary") &&
+        typeof (delta.text ?? delta.content?.text) === "string"
+      ) {
+        thinking += delta.text ?? delta.content?.text;
+      } else if (
+        delta.type === "arguments_delta" &&
+        typeof delta.arguments === "string"
+      ) {
+        const entry = callsByIndex.get(ev.index);
+        if (entry) entry.argsText += delta.arguments;
+      } else if (delta.type === "function_call") {
+        directCalls.push({
+          id: delta.id ?? "",
+          name: delta.name ?? "",
+          args: delta.arguments ?? {},
+        });
+      }
+    } else if (type === "interaction.completed" && ev.interaction) {
+      if (typeof ev.interaction.status === "string") {
+        finish = ev.interaction.status;
+      }
+      if (ev.interaction.usage) usage = ev.interaction.usage;
+    }
+  }
+
+  const out: string[] = [];
+  if (finish) out.push(`- **finish reason**: ${finish}`);
+  if (usage) out.push(`- **usage**: ${JSON.stringify(usage)}`);
+  if (out.length) out.push("");
+  if (thinking) out.push(thinkingBlock(thinking));
+  if (text) {
+    out.push(
+      ["<assistant-text>", "", text, "", "</assistant-text>"].join("\n")
+    );
+  }
+  for (const call of callsByIndex.values()) {
+    let renderedArgs: string;
+    if (call.argsText) {
+      try {
+        renderedArgs = fenceJson(JSON.parse(call.argsText));
+      } catch {
+        renderedArgs = fence(call.argsText, "json");
+      }
+    } else {
+      renderedArgs = fenceJson(call.argsObj ?? {});
+    }
+    out.push(
+      [
+        `<tool-use name="${call.name}" id="${call.id}">`,
+        "",
+        renderedArgs,
+        "",
+        "</tool-use>",
+      ].join("\n")
+    );
+  }
+  for (const call of directCalls) {
+    out.push(
+      [
+        `<tool-use name="${call.name}" id="${call.id}">`,
+        "",
+        typeof call.args === "string"
+          ? fence(call.args, "json")
+          : fenceJson(call.args),
         "",
         "</tool-use>",
       ].join("\n")

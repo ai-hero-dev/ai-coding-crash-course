@@ -1103,7 +1103,13 @@ export function shouldLogRequest(
   if (method.toUpperCase() !== "POST") return false;
   // Case-insensitive on purpose: the streaming call is `:streamGenerateContent`,
   // with a capital G, and the non-streaming one is `:generateContent`.
-  if (renderer === "gemini") return /generateContent/i.test(reqPath);
+  // Google's Interactions API posts to `/interactions` (or `/v1beta/interactions`).
+  if (renderer === "gemini") {
+    return (
+      /generateContent/i.test(reqPath) ||
+      /(?:^|\/)interactions(?:$|[/?])/i.test(reqPath)
+    );
+  }
   // Matches both `count_tokens` (direct Anthropic API) and `countTokens`
   // (Claude Code on Vertex AI).
   return !/count[_-]?tokens/i.test(reqPath);

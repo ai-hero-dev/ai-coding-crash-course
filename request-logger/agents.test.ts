@@ -811,6 +811,13 @@ describe("shouldLogRequest", () => {
     ).toBe(true);
   });
 
+  it("logs a Gemini Interactions API turn", () => {
+    expect(shouldLogRequest("POST", "/interactions", "gemini")).toBe(true);
+    expect(shouldLogRequest("POST", "/v1beta/interactions", "gemini")).toBe(
+      true
+    );
+  });
+
   it("drops Gemini token counting, which has its own name", () => {
     expect(
       shouldLogRequest(

@@ -508,6 +508,131 @@ describe("renderMarkdown for a Gemini response", () => {
   });
 });
 
+describe("renderMarkdown for Gemini Interactions API", () => {
+  const interactionsRequest = {
+    model: "gemini-4-neon",
+    stream: true,
+    store: false,
+    system_instruction: "You are OpenCode.",
+    generation_config: { max_output_tokens: 8192 },
+    tools: [
+      {
+        type: "function",
+        name: "shell",
+        description: "Run a shell command.",
+        parameters: {
+          type: "object",
+          properties: { command: { type: "string" } },
+        },
+      },
+    ],
+    input: [
+      { type: "user_input", content: [{ type: "text", text: "list files" }] },
+      { type: "thought", signature: "abc123signature" },
+      {
+        type: "function_call",
+        id: "call_1",
+        name: "shell",
+        arguments: { command: "ls" },
+      },
+      {
+        type: "function_result",
+        call_id: "call_1",
+        name: "shell",
+        result: "README.md",
+      },
+      {
+        type: "model_output",
+        content: [{ type: "text", text: "Found README.md." }],
+      },
+    ],
+  };
+
+  const toolCallStream = [
+    'event: interaction.created',
+    'data: {"interaction":{"object":"interaction","model":"gemini-4-neon"},"event_type":"interaction.created"}',
+    'event: step.start',
+    'data: {"index":0,"step":{"type":"thought"},"event_type":"step.start"}',
+    'event: step.delta',
+    'data: {"index":0,"delta":{"signature":"sig","type":"thought_signature"},"event_type":"step.delta"}',
+    'event: step.stop',
+    'data: {"index":0,"event_type":"step.stop"}',
+    'event: step.start',
+    'data: {"index":1,"step":{"id":"call_42","type":"function_call","name":"shell","arguments":{}},"event_type":"step.start"}',
+    'event: step.delta',
+    'data: {"index":1,"delta":{"arguments":"{\\"command\\":\\"ls\\"}","type":"arguments_delta"},"event_type":"step.delta"}',
+    'event: step.stop',
+    'data: {"index":1,"event_type":"step.stop"}',
+    'event: interaction.completed',
+    'data: {"interaction":{"status":"requires_action","usage":{"total_tokens":100}},"event_type":"interaction.completed"}',
+    'event: done',
+    'data: [DONE]',
+  ].join("\n");
+
+  const out = renderMarkdown({
+    ...BASE,
+    agent: "OpenCode",
+    renderer: "gemini",
+    path: "/interactions",
+    requestBody: body(interactionsRequest),
+    responseRaw: toolCallStream,
+  });
+
+  it("extracts the model and generation_config params", () => {
+    expect(out).toContain("**model**: gemini-4-neon");
+    expect(out).toContain("**max_output_tokens**: 8192");
+  });
+
+  it("renders system_instruction inside <system-prompt>", () => {
+    expect(out).toContain("<system-prompt>");
+    expect(out).toContain("You are OpenCode.");
+  });
+
+  it("renders tools inside <tools>", () => {
+    expect(out).toContain("<tools>");
+    expect(out).toContain("### shell");
+    expect(out).toContain("Run a shell command.");
+  });
+
+  it("renders input turns, tool calls, tool results, and thought signatures", () => {
+    expect(out).toContain('<message index="1" role="user">');
+    expect(out).toContain("list files");
+    expect(out).toContain("thought signature");
+    expect(out).toContain('<tool-use name="shell" id="call_1">');
+    expect(out).toContain('<tool-result name="shell" id="call_1">');
+    expect(out).toContain("README.md");
+    expect(out).toContain('<message index="5" role="model">');
+    expect(out).toContain("Found README.md.");
+  });
+
+  it("decodes streamed function calls, finish status, and usage from the response", () => {
+    expect(out).toContain("**finish reason**: requires_action");
+    expect(out).toContain('"total_tokens":100');
+    expect(out).toContain('<tool-use name="shell" id="call_42">');
+    expect(out).toContain('"command": "ls"');
+  });
+
+  it("joins streamed assistant text deltas from model_output steps", () => {
+    const textStream = [
+      'data: {"index":0,"step":{"type":"model_output"},"event_type":"step.start"}',
+      'data: {"index":0,"delta":{"text":"Hello ","type":"text"},"event_type":"step.delta"}',
+      'data: {"index":0,"delta":{"text":"world!","type":"text"},"event_type":"step.delta"}',
+      'data: {"interaction":{"status":"completed","usage":{"total_tokens":15}},"event_type":"interaction.completed"}',
+    ].join("\n");
+    const rendered = renderMarkdown({
+      ...BASE,
+      agent: "OpenCode",
+      renderer: "gemini",
+      path: "/interactions",
+      requestBody: body(interactionsRequest),
+      responseRaw: textStream,
+    });
+    expect(rendered).toContain("<assistant-text>");
+    expect(rendered).toContain("Hello world!");
+    expect(rendered).toContain("**finish reason**: completed");
+  });
+});
+
 // ---------------------------------------------------------------------------
 // Redaction
 // ---------------------------------------------------------------------------
