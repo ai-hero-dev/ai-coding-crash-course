@@ -1,0 +1,10 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "providers": {
+    "opencode-go": {
+      "settings": {
+        "transport": "http"
+      }
+    }
+  }
+}
