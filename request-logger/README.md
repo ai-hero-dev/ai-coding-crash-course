@@ -109,7 +109,7 @@ from this table. It is here so you can see what is supported before you start.
 | Claude Code     | Yes   | One command. Works with a subscription login, an Anthropic API key, or Google Vertex AI. |
 | Codex           | Yes   | One flag. A subscription or an API key works.                                            |
 | GitHub Copilot  | Yes   | Your normal subscription login.                                                          |
-| OpenCode        | Yes   | One command, or a config file.                                                           |
+| OpenCode        | Yes   | One command, or a config file. ChatGPT subscription requires OpenCode 2.                 |
 | Pi              | Yes   | A config file. Pi has no base URL variable.                                              |
 | OMP             | Yes   | A YAML config file. Point it at any backend.                                             |
 | Gemini CLI      | Yes   | One command. The free Google login works.                                                |
@@ -122,6 +122,19 @@ from this table. It is here so you can see what is supported before you start.
 Any other provider — a local model server, or a smaller hosted one — works
 through **Custom base URL**, above, on any agent in this table except Cursor
 and Amp.
+
+### OpenCode 2 with a ChatGPT subscription
+
+Choose **OpenCode → ChatGPT subscription** in the wizard, not **OpenAI API key**.
+Leave the logger running and copy its command into a second terminal. If you
+are not signed in, run `/connect` → **OpenAI** → **Sign in with ChatGPT**, then
+choose an OpenAI model with `/models`. No API key is needed.
+
+The command temporarily points OpenCode 2 at the local proxy and selects HTTP
+instead of WebSockets. The proxy listens only on `127.0.0.1` for this route. It
+forwards the authorization header to `chatgpt.com` without writing it to disk.
+The usual `.md`, `.request.txt` and `.response.txt` files are written for each
+captured request, including calls that generate a session title.
 
 ### Claude Code on Google Vertex AI
 
@@ -273,8 +286,8 @@ to find them. Nothing is lost: it is still the whole request and response, just
 less readable. Run with `--force` and pick the real wire format once you know
 it, and the tagged render takes over from the next request.
 
-Secret headers (`authorization`, `x-api-key`, `api-key`) are hidden in the `.md`
-file and are never written to the `.txt` files.
+Secret headers (such as `authorization`, `cookie`, and API-key headers) are
+hidden in the `.md` file and are never written to the `.txt` files.
 
 Some agents compress the request body. The `.md` file shows the decoded body so
 that you can read it. The `.request.txt` file keeps the bytes exactly as they
@@ -308,8 +321,8 @@ stays visible.
 
 Different agents fan out differently, and that is worth watching:
 
-- **OpenCode** never counts tokens. Instead it makes a second call with a small
-  model to title the thread, so one turn writes exactly two captures.
+- **OpenCode** can make extra model calls to title the thread. These are
+  captured too: one turn can write more than one capture.
 - **Pi** never counts tokens at all, so every file is a real turn.
 - **Gemini** on the free Google login makes several extra calls that carry no
   prompt. Those are not logged either.
@@ -347,9 +360,9 @@ of these happened:
    and Pi's default transport, negotiate a WebSocket instead, and a WebSocket
    turn writes no log at all. The printed command sets the right transport where
    it can.
-3. **You are signed in a way that goes around the tool.** A ChatGPT sign-in on
-   OpenCode talks to a different host on purpose. Use an API key for that one.
-   Codex is different: pick the ChatGPT route in the wizard and it works.
+3. **You chose the API-key route with a ChatGPT sign-in.** For OpenCode 2 or
+   Codex, pick **ChatGPT subscription** in the wizard and run the command it
+   prints. The API-key route forwards to a different host.
 4. **You started your agent before setting the variable.** Agents read the
    variable once, at startup.
 5. **You are on an older Codex, or following an older guide.** Codex used to

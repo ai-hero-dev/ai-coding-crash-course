@@ -177,10 +177,11 @@ describe("listProviders", () => {
     expect(listProviders("claude-code")[0].id).toBe("anthropic");
   });
 
-  it("returns both OpenCode providers", () => {
+  it("returns OpenCode's provider options", () => {
     expect(listProviders("opencode").map((p) => p.id)).toEqual([
       "anthropic",
       "openai",
+      "chatgpt",
     ]);
   });
 
@@ -195,6 +196,41 @@ describe("listProviders", () => {
   it("leads Pi with the Anthropic route, which is the simplest", () => {
     expect(listProviders("pi")[0].id).toBe("anthropic");
   });
+});
+
+describe("OpenCode 2 with a ChatGPT subscription", () => {
+  it.each(["linux", "win32"] as const)(
+    "routes to ChatGPT and prints a V2 command on %s",
+    (platform) => {
+      const result = resolveChoice(
+        { agent: "opencode", provider: "chatgpt" },
+        { ...PORT, platform }
+      );
+      if (result.kind !== "target") throw new Error("expected proxy target");
+      expect(result).toMatchObject({
+        upstreamHost: "chatgpt.com",
+        listenHost: "127.0.0.1",
+        baseUrl: "http://127.0.0.1:8787/backend-api/codex",
+        renderer: "openai",
+        setup: [],
+      });
+      const config = JSON.stringify({
+        providers: {
+          openai: {
+            settings: {
+              baseURL: result.baseUrl,
+              transport: "http",
+            },
+          },
+        },
+      });
+      expect(result.command).toBe(
+        platform === "win32"
+          ? `$env:OPENCODE_CONFIG_CONTENT = '${config}'; opencode --standalone`
+          : `OPENCODE_CONFIG_CONTENT='${config}' opencode --standalone`
+      );
+    }
+  );
 });
 
 describe("agentProviders", () => {

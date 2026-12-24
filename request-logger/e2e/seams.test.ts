@@ -35,6 +35,69 @@ async function waitForCapture(logs: string): Promise<string> {
 }
 
 describe("the test-only overrides, through the real proxy", () => {
+  it("captures OpenCode subscription replies and title calls with the usual three files", async () => {
+    const stateDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), "request-logger-chatgpt-")
+    );
+    try {
+      upstream = await startFakeUpstream();
+      const port = await freePort();
+      proxy = await startProxy({
+        stateDir,
+        upstream: upstream.origin,
+        port,
+        choice: { agent: "opencode", provider: "chatgpt" },
+      });
+      expect(proxy.banner).toContain(`Listening  http://127.0.0.1:${port}`);
+      const endpoint = "/backend-api/codex/responses";
+      const logs = path.join(stateDir, "logs");
+      for (const [i, instructions] of [
+        "Answer the user",
+        "Generate a title",
+      ].entries()) {
+        const body = JSON.stringify({
+          model: "m",
+          stream: true,
+          instructions,
+          input: [{ role: "user", content: "seam-prompt" }],
+        });
+        const res = await fetch(`http://127.0.0.1:${port}${endpoint}`, {
+          method: "POST",
+          body,
+          headers: {
+            authorization: `Bearer ${DUMMY_KEY}`,
+            "chatgpt-account-id": "sample-account",
+          },
+        });
+        expect(res.status).toBe(200);
+        const streamed = await res.text();
+        expect(streamed).toContain(CANNED_REPLY);
+        // Each call, including the title, gets independent raw files and Markdown.
+        const md = fs.readdirSync(logs).filter((name) => name.endsWith(".md"));
+        expect(md).toHaveLength(i + 1);
+        const file = md.find((name) =>
+          fs.readFileSync(path.join(logs, name), "utf8").includes(instructions)
+        );
+        expect(file).toBeDefined();
+        const base = path.join(logs, file!.slice(0, -3));
+        const capture = fs.readFileSync(`${base}.md`, "utf8");
+        expect(capture).toContain(`<assistant-text>\n\n${CANNED_REPLY}`);
+        expect(capture).toContain("chatgpt-account-id: [REDACTED]");
+        expect(capture).not.toMatch(new RegExp(`${DUMMY_KEY}|sample-account`));
+        expect(fs.readFileSync(`${base}.request.txt`, "utf8")).toBe(body);
+        expect(fs.readFileSync(`${base}.response.txt`, "utf8")).toBe(streamed);
+      }
+      expect(fs.readdirSync(logs)).toHaveLength(6);
+      expect(upstream.seen.map((r) => r.url)).toEqual([endpoint, endpoint]);
+      expect(upstream.seen.map((r) => r.headers.authorization)).toEqual([
+        `Bearer ${DUMMY_KEY}`,
+        `Bearer ${DUMMY_KEY}`,
+      ]);
+    } finally {
+      fs.rmSync(stateDir, { recursive: true, force: true });
+    }
+  });
+
   it.each([
     {
       name: "a catalogue target's fixed host (Anthropic, streamed)",

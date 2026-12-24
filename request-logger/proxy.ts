@@ -509,12 +509,17 @@ function printBanner(target: ProxyTarget): void {
   console.log("");
   console.log(rule);
   field("Agent", bold(`${target.agentLabel} (${target.providerLabel})`));
-  field("Listening", `http://localhost:${PORT}`);
+  field("Listening", new URL(target.baseUrl).origin);
   field("Forwards", forwards);
   field("Logs", dim(LOG_DIR));
   const override = SETTINGS.upstreamOverride;
   if (override) {
-    field("TEST ONLY", bold(`${TEST_UPSTREAM_ENV} is set: forwarding to ${override.origin} instead`));
+    field(
+      "TEST ONLY",
+      bold(
+        `${TEST_UPSTREAM_ENV} is set: forwarding to ${override.origin} instead`
+      )
+    );
   }
   console.log(rule);
 
@@ -658,7 +663,8 @@ async function main(): Promise<void> {
   const target = resolution;
   const server = http.createServer((req, res) => handle(req, res, target));
   server.on("upgrade", rejectUpgrade);
-  server.listen(PORT, () => {
+  const listenHost = target.kind === "target" ? target.listenHost : undefined;
+  server.listen(PORT, listenHost, () => {
     printBanner(target);
   });
 }
