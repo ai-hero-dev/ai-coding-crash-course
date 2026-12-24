@@ -39,6 +39,8 @@ const REDACT = new Set([
   "x-api-key",
   "api-key",
   "x-goog-api-key",
+  "cookie",
+  "chatgpt-account-id",
 ]);
 
 /**

@@ -38,6 +38,26 @@ beforeEach(() => {
   promptMocks.isCancel.mockReturnValue(false);
 });
 
+it("offers OpenCode's ChatGPT subscription without URL, key, or model discovery prompts", async () => {
+  promptMocks.select.mockResolvedValueOnce("opencode");
+  promptMocks.select.mockImplementationOnce(async ({ options }) => {
+    expect(options).toContainEqual(
+      expect.objectContaining({
+        value: "chatgpt",
+        label: "ChatGPT subscription",
+      })
+    );
+    return "chatgpt";
+  });
+
+  expect(await askChoice({ offerToRemember: false })).toEqual({
+    choice: { agent: "opencode", provider: "chatgpt" },
+    remember: true,
+  });
+  expect(promptMocks.text).not.toHaveBeenCalled();
+  expect(discoveryMocks.discoverModelIds).not.toHaveBeenCalled();
+});
+
 describe("the OpenCode custom OpenAI-compatible model step", () => {
   it("keeps one generic Custom base URL option and adds no local-provider option", async () => {
     promptMocks.select.mockResolvedValueOnce("opencode");

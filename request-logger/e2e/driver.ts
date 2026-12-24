@@ -150,6 +150,8 @@ export function startProxy(opts: {
   upstream: string;
   port: number;
   choice: AgentChoice;
+  /** Optional preload for the child process, e.g. a fixed clock for tests. */
+  nodeOptions?: string;
 }): Promise<StartedProxy> {
   fs.mkdirSync(opts.stateDir, { recursive: true });
   saveChoice(path.join(opts.stateDir, ".agent-choice.json"), opts.choice);
@@ -160,6 +162,7 @@ export function startProxy(opts: {
     {
       env: {
         ...process.env,
+        ...(opts.nodeOptions ? { NODE_OPTIONS: opts.nodeOptions } : {}),
         PORT: String(opts.port),
         NO_COLOR: "1",
         FORCE_COLOR: "0",

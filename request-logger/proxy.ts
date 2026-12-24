@@ -116,8 +116,7 @@ const STATE_FILE = SETTINGS.stateFile;
 // ---------------------------------------------------------------------------
 
 /** Build a filesystem-safe base name: 2026-07-07T14-32-05-123_claude-code */
-function baseName(target: ProxyTarget): string {
-  const iso = new Date().toISOString(); // 2026-07-07T14:32:05.123Z
+function baseName(target: ProxyTarget, iso: string): string {
   const stamp = iso.replace(/:/g, "-").replace(".", "-").replace("Z", "");
   return `${stamp}_${target.agent}`;
 }
@@ -226,7 +225,7 @@ function handle(
   req.on("end", () => {
     const body = Buffer.concat(bodyChunks);
     const timestamp = new Date().toISOString();
-    const base = baseName(target);
+    const base = baseName(target, timestamp);
     const encoding = req.headers["content-encoding"];
     const { hostname, port, useHttps } = upstreamConnection(
       target,
@@ -400,6 +399,21 @@ export function trackBurst(
 /** Module-level on purpose: one guard for the whole process, the same as SETTINGS. */
 let burstState: BurstState | null = null;
 
+/** Claim a basename using the first raw file, even across logger processes. */
+function saveRequestBody(base: string, body: Buffer): string {
+  for (let attempt = 1; ; attempt++) {
+    const name = attempt === 1 ? base : `${base}-${attempt}`;
+    try {
+      fs.writeFileSync(path.join(LOG_DIR, `${name}.request.txt`), body, {
+        flag: "wx",
+      });
+      return name;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+    }
+  }
+}
+
 function writeCapture(c: Capture): void {
   const label = c.target.agentLabel;
 
@@ -451,16 +465,10 @@ function writeCapture(c: Capture): void {
     fs.mkdirSync(LOG_DIR, { recursive: true });
     // The raw file keeps the bytes exactly as they arrived, so the request can
     // still be replayed. Only the .md is decoded.
+    const base = saveRequestBody(c.base, c.requestBody);
+    fs.writeFileSync(path.join(LOG_DIR, `${base}.response.txt`), c.responseRaw);
     fs.writeFileSync(
-      path.join(LOG_DIR, `${c.base}.request.txt`),
-      c.requestBody
-    );
-    fs.writeFileSync(
-      path.join(LOG_DIR, `${c.base}.response.txt`),
-      c.responseRaw
-    );
-    fs.writeFileSync(
-      path.join(LOG_DIR, `${c.base}.md`),
+      path.join(LOG_DIR, `${base}.md`),
       renderMarkdown({
         agent: label,
         renderer: c.target.renderer,
@@ -477,8 +485,8 @@ function writeCapture(c: Capture): void {
     console.log(
       `${dim(`[request-logger] ${label}  ${c.method} ${c.path} ->`)} ${c.statusCode}  ${bold(
         LOG_DIR === path.join(HERE, "logs")
-          ? `logs/${c.base}.md`
-          : path.join(LOG_DIR, `${c.base}.md`)
+          ? `logs/${base}.md`
+          : path.join(LOG_DIR, `${base}.md`)
       )}`
     );
   } catch (err) {
@@ -509,12 +517,17 @@ function printBanner(target: ProxyTarget): void {
   console.log("");
   console.log(rule);
   field("Agent", bold(`${target.agentLabel} (${target.providerLabel})`));
-  field("Listening", `http://localhost:${PORT}`);
+  field("Listening", new URL(target.baseUrl).origin);
   field("Forwards", forwards);
   field("Logs", dim(LOG_DIR));
   const override = SETTINGS.upstreamOverride;
   if (override) {
-    field("TEST ONLY", bold(`${TEST_UPSTREAM_ENV} is set: forwarding to ${override.origin} instead`));
+    field(
+      "TEST ONLY",
+      bold(
+        `${TEST_UPSTREAM_ENV} is set: forwarding to ${override.origin} instead`
+      )
+    );
   }
   console.log(rule);
 
@@ -658,7 +671,8 @@ async function main(): Promise<void> {
   const target = resolution;
   const server = http.createServer((req, res) => handle(req, res, target));
   server.on("upgrade", rejectUpgrade);
-  server.listen(PORT, () => {
+  const listenHost = target.kind === "target" ? target.listenHost : undefined;
+  server.listen(PORT, listenHost, () => {
     printBanner(target);
   });
 }

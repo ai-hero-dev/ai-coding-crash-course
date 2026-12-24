@@ -31,6 +31,8 @@ export const RECIPES: Recipe[] = [
 export const NO_RECIPE: Record<string, string> = {
   "codex/chatgpt":
     "the ChatGPT route needs a real ChatGPT login (~/.codex/auth.json).",
+  "opencode/chatgpt":
+    "requires a real ChatGPT login in OpenCode 2; the proxy route and captures are covered by the seam tests.",
   "copilot/github":
     "Copilot CLI needs a real GitHub login before it sends anything.",
   "pi/codex": "the ChatGPT route needs a real ChatGPT login.",

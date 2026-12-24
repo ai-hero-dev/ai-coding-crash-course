@@ -57,6 +57,8 @@ export interface ResolvedTarget {
   providerLabel: string;
   /** The single host every request is forwarded to. */
   upstreamHost: string;
+  /** Bind only to this interface when a route carries a subscription token. */
+  listenHost?: "127.0.0.1";
   /**
    * A path every forwarded request is prefixed with, e.g. "/v1" for Vertex
    * AI. Absent for a provider whose agent already sends the full path.
@@ -182,6 +184,7 @@ interface ProviderEntry {
   id: string;
   label: string;
   upstreamHost: string;
+  listenHost?: "127.0.0.1";
   /**
    * For a provider whose upstream depends on the student's environment
    * (Vertex AI's region). Overrides upstreamHost when present. An `error`
@@ -204,6 +207,8 @@ interface ProviderEntry {
   suffix?: string;
   /** Environment variables, in the order they should appear in the command. */
   env?: Array<[string, string]>;
+  /** Restore shell variables after the command on PowerShell. */
+  scopedEnv?: true;
   bin: string;
   args?: string[];
   setup?: SetupFile[];
@@ -705,7 +710,7 @@ const AGENTS: AgentEntry[] = [
         notes: [
           OPENCODE_NOTE,
           "OpenCode never counts tokens. Instead it makes a second call with its " +
-            "small model to title the thread, so one turn writes exactly two captures.",
+            "small model to title the thread, so one turn can write several captures.",
         ],
       },
       {
@@ -747,9 +752,40 @@ const AGENTS: AgentEntry[] = [
             "against Anthropic and once against OpenAI and compare the two captures.",
         ],
         warnings: [
-          "A ChatGPT login will not work here. OpenCode sends that traffic to a " +
-            "different host on purpose, so it goes around this tool. Use an " +
-            "OpenAI API key.",
+          "This route is for an OpenAI API key. For a ChatGPT login, select " +
+            "ChatGPT subscription instead (OpenCode 2 required).",
+        ],
+      },
+      {
+        id: "chatgpt",
+        label: "ChatGPT subscription",
+        upstreamHost: "chatgpt.com",
+        listenHost: "127.0.0.1",
+        renderer: "openai",
+        suffix: "/backend-api/codex",
+        // V2 keeps the connected account when overriding settings.baseURL.
+        // https://opencode.ai/docs/providers/#endpoint
+        // https://opencode.ai/docs/providers/#websockets
+        env: [
+          [
+            "OPENCODE_CONFIG_CONTENT",
+            JSON.stringify({
+              providers: {
+                openai: {
+                  settings: { baseURL: "{baseUrl}", transport: "http" },
+                },
+              },
+            }),
+          ],
+        ],
+        bin: "opencode",
+        args: ["--standalone"],
+        scopedEnv: true,
+        notes: [
+          "Requires OpenCode 2. If needed, run /connect → OpenAI → Sign in with ChatGPT, " +
+            "then select a model in /models. No API key needed.",
+          "The local proxy forwards your authorization header to ChatGPT without saving it. " +
+            "The endpoint override does not edit your OpenCode configuration files.",
         ],
       },
     ],
@@ -1126,7 +1162,7 @@ function buildCommand(
   // whole override arrives as a flag.
   const args = (provider.args ?? []).map(fill);
   const bin = [provider.bin, ...args].join(" ");
-  return withEnv(env, bin, platform);
+  return withEnv(env, bin, platform, provider.scopedEnv);
 }
 
 /**
@@ -1144,14 +1180,22 @@ function buildCommand(
 function withEnv(
   env: ReadonlyArray<readonly [string, string]>,
   bin: string,
-  platform: NodeJS.Platform
+  platform: NodeJS.Platform,
+  scoped = false
 ): string {
   if (env.length === 0) return bin;
   if (platform === "win32") {
-    return [
-      ...env.map(([key, value]) => `$env:${key} = ${powerShellQuote(value)}`),
-      bin,
-    ].join("; ");
+    const assignments = env.map(
+      ([key, value]) => `$env:${key} = ${powerShellQuote(value)}`
+    );
+    if (!scoped) return [...assignments, bin].join("; ");
+    const save = env
+      .map(([key]) => `$previous_${key} = $env:${key}`)
+      .join("; ");
+    const restore = env
+      .map(([key]) => `$env:${key} = $previous_${key}`)
+      .join("; ");
+    return `& { ${save}; try { ${[...assignments, `${bin} @args`].join("; ")} } finally { ${restore} } }`;
   }
   return [
     ...env.map(([key, value]) => `${key}=${posixValue(value)}`),
@@ -1553,7 +1597,7 @@ export function resolveChoice(
     }
   }
 
-  const baseUrl = `http://localhost:${options.port}${provider.suffix ?? ""}`;
+  const baseUrl = `http://${provider.listenHost ?? "localhost"}:${options.port}${provider.suffix ?? ""}`;
 
   let upstreamHost = provider.upstreamHost;
   let upstreamPathPrefix: string | undefined;
@@ -1573,6 +1617,7 @@ export function resolveChoice(
     provider: provider.id,
     providerLabel: provider.label,
     upstreamHost,
+    ...(provider.listenHost ? { listenHost: provider.listenHost } : {}),
     ...(upstreamPathPrefix ? { upstreamPathPrefix } : {}),
     renderer: provider.renderer,
     baseUrl,
