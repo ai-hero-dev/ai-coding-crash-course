@@ -226,7 +226,7 @@ describe("OpenCode 2 with a ChatGPT subscription", () => {
       });
       expect(result.command).toBe(
         platform === "win32"
-          ? `$env:OPENCODE_CONFIG_CONTENT = '${config}'; opencode --standalone`
+          ? `& { $previous_OPENCODE_CONFIG_CONTENT = $env:OPENCODE_CONFIG_CONTENT; try { $env:OPENCODE_CONFIG_CONTENT = '${config}'; opencode --standalone @args } finally { $env:OPENCODE_CONFIG_CONTENT = $previous_OPENCODE_CONFIG_CONTENT } }`
           : `OPENCODE_CONFIG_CONTENT='${config}' opencode --standalone`
       );
     }

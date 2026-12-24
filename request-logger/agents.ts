@@ -207,6 +207,8 @@ interface ProviderEntry {
   suffix?: string;
   /** Environment variables, in the order they should appear in the command. */
   env?: Array<[string, string]>;
+  /** Restore shell variables after the command on PowerShell. */
+  scopedEnv?: true;
   bin: string;
   args?: string[];
   setup?: SetupFile[];
@@ -778,6 +780,7 @@ const AGENTS: AgentEntry[] = [
         ],
         bin: "opencode",
         args: ["--standalone"],
+        scopedEnv: true,
         notes: [
           "Requires OpenCode 2. If needed, run /connect → OpenAI → Sign in with ChatGPT, " +
             "then select a model in /models. No API key needed.",
@@ -1159,7 +1162,7 @@ function buildCommand(
   // whole override arrives as a flag.
   const args = (provider.args ?? []).map(fill);
   const bin = [provider.bin, ...args].join(" ");
-  return withEnv(env, bin, platform);
+  return withEnv(env, bin, platform, provider.scopedEnv);
 }
 
 /**
@@ -1177,14 +1180,22 @@ function buildCommand(
 function withEnv(
   env: ReadonlyArray<readonly [string, string]>,
   bin: string,
-  platform: NodeJS.Platform
+  platform: NodeJS.Platform,
+  scoped = false
 ): string {
   if (env.length === 0) return bin;
   if (platform === "win32") {
-    return [
-      ...env.map(([key, value]) => `$env:${key} = ${powerShellQuote(value)}`),
-      bin,
-    ].join("; ");
+    const assignments = env.map(
+      ([key, value]) => `$env:${key} = ${powerShellQuote(value)}`
+    );
+    if (!scoped) return [...assignments, bin].join("; ");
+    const save = env
+      .map(([key]) => `$previous_${key} = $env:${key}`)
+      .join("; ");
+    const restore = env
+      .map(([key]) => `$env:${key} = $previous_${key}`)
+      .join("; ");
+    return `& { ${save}; try { ${[...assignments, `${bin} @args`].join("; ")} } finally { ${restore} } }`;
   }
   return [
     ...env.map(([key, value]) => `${key}=${posixValue(value)}`),
