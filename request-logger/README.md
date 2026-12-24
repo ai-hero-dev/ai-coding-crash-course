@@ -134,7 +134,9 @@ The command temporarily points OpenCode 2 at the local proxy and selects HTTP
 instead of WebSockets. The proxy listens only on `127.0.0.1` for this route. It
 forwards the authorization header to `chatgpt.com` without writing it to disk.
 The usual `.md`, `.request.txt` and `.response.txt` files are written for each
-captured request, including calls that generate a session title.
+captured request, including calls that generate a session title. Completed
+HTTP error responses are captured too; an upstream connection that drops
+before its response finishes may not produce a capture.
 
 ### Claude Code on Google Vertex AI
 
