@@ -23,8 +23,8 @@
   "dependencies": {
     "@hello-pangea/dnd": "^18.0.1",
     "@monaco-editor/react": "^4.7.0",
-    "@react-router/node": "8.3.0",
-    "@react-router/serve": "8.3.0",
+    "@react-router/node": "8.5.5",
+    "@react-router/serve": "8.5.5",
     "@tailwindcss/typography": "^0.5.19",
     "better-sqlite3": "^12.8.0",
     "class-variance-authority": "^0.7.1",
@@ -37,7 +37,7 @@
     "radix-ui": "^1.4.3",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
-    "react-router": "8.3.0",
+    "react-router": "8.5.5",
     "shiki": "^3.22.0",
     "sonner": "^2.0.3",
     "tailwind-merge": "^3.4.0",
@@ -46,7 +46,7 @@
   "devDependencies": {
     "@ai-hero/sandcastle": "^0.12.0",
     "@clack/prompts": "^1.7.0",
-    "@react-router/dev": "8.3.0",
+    "@react-router/dev": "8.5.5",
     "@tailwindcss/vite": "^4.1.13",
     "@types/better-sqlite3": "^7.6.13",
     "@types/node": "^22",
@@ -63,7 +63,7 @@
     "typescript": "^5.9.2",
     "vite": "^7.1.7",
     "vite-tsconfig-paths": "^5.1.4",
-    "vitest": "^3.2.3"
+    "vitest": "^4.1.12"
   },
   "allowScripts": {
     "better-sqlite3@12.11.1": true,
@@ -73,6 +73,6 @@
     "esbuild@0.28.2": true
   },
   "overrides": {
-    "dompurify": "3.4.13"
+    "dompurify": "3.5.3"
   }
 }
